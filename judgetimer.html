@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>Judge – Timer di gioco</title>
+<style>
+  :root{
+    --bg:#0f1220; --card:#171a2b; --text:#eef2ff; --muted:#aab1d8;
+    --accent:#86b7ff; --accent-2:#6fffb3; --danger:#ff6b6b; --warn:#ffd166;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial;
+    color:var(--text); background:radial-gradient(1200px 1200px at 10% -10%,#1c2140 0,#0f1220 50%);
+    display:flex; align-items:center; justify-content:center; padding:16px;
+  }
+  .app{width:min(820px,100%); background:color-mix(in srgb,var(--card) 92%, #000 8%);
+    border:1px solid #242844; border-radius:18px; box-shadow:0 10px 40px rgba(0,0,0,.35);
+    padding:20px; }
+  header{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px}
+  header h1{font-size:20px; letter-spacing:.3px; margin:0}
+  .seq{
+    display:flex; gap:8px; flex-wrap:wrap; margin:8px 0 16px
+  }
+  .chip{
+    padding:8px 10px; border:1px solid #2a2f55; border-radius:999px; color:var(--muted);
+    font-size:12px; display:flex; gap:8px; align-items:center; opacity:.75
+  }
+  .chip.active{border-color:var(--accent); color:var(--text); opacity:1; background:#121633}
+  .chip small{opacity:.8}
+  .card{
+    background:linear-gradient(180deg,#12152a 0,#0e1122 100%);
+    border:1px solid #202545; border-radius:16px; padding:20px
+  }
+  .phase{font-size:18px; color:#c9d1ff; letter-spacing:.4px; margin:0 0 6px}
+  .time{
+    font-variant-numeric:tabular-nums; font-size:82px; line-height:1; margin:6px 0 14px;
+    letter-spacing:2px; text-align:center
+  }
+  .progress{height:10px; background:#1a1f3a; border-radius:999px; overflow:hidden; border:1px solid #22264a}
+  .progress > div{height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--accent-2)); transition:width .25s linear}
+  .controls{
+    display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin-top:14px
+  }
+  button{
+    appearance:none; border:1px solid #2a2f55; background:#141834; color:var(--text);
+    padding:12px 10px; border-radius:12px; font-weight:600; cursor:pointer;
+    transition:transform .04s ease, border-color .15s ease, background .15s ease;
+  }
+  button:active{transform:translateY(1px)}
+  button.primary{border-color:var(--accent); background:#12204b}
+  button.warn{border-color:var(--warn); background:#3a2f12}
+  button.danger{border-color:var(--danger); background:#3a1420}
+  .row{display:flex; gap:10px; align-items:center; justify-content:space-between; margin-top:12px}
+  .toggle{display:flex; gap:8px; align-items:center}
+  .toggle input{width:46px; height:26px}
+  .footer{color:var(--muted); font-size:12px; text-align:center; margin-top:10px}
+  @media (max-width:520px){
+    .time{font-size:64px}
+    .controls{grid-template-columns:repeat(3,1fr)}
+  }
+</style>
+</head>
+<body>
+<div class="app" role="application" aria-label="Timer per Judge">
+  <header>
+    <h1>Judge — Sequenza ufficiale</h1>
+    <div class="toggle">
+      <label for="auto">Auto-avanza</label>
+      <input id="auto" type="checkbox" checked />
+    </div>
+  </header>
+
+  <div class="seq" id="seq"></div>
+
+  <div class="card">
+    <h2 class="phase" id="phaseTitle">—</h2>
+    <div class="time" id="time">00:00</div>
+    <div class="progress" aria-hidden="true"><div id="bar"></div></div>
+
+    <div class="controls" style="margin-top:16px">
+      <button id="prev" title="Fase precedente">⟸ Indietro</button>
+      <button id="restart" class="warn" title="Riavvia fase">↺ Riavvia</button>
+      <button id="startPause" class="primary" title="Avvia/Pausa">▶︎ Avvia</button>
+      <button id="next" title="Fase successiva">Avanti ⟹</button>
+      <button id="resetAll" class="danger" title="Torna all’inizio">⟲ Reset sequenza</button>
+    </div>
+
+    <div class="row">
+      <div class="toggle">
+        <label for="sound">Suono fine fase</label>
+        <input id="sound" type="checkbox" checked />
+      </div>
+      <div class="toggle">
+        <button id="fullscreen" title="Schermo intero">⤢ Schermo intero</button>
+        <button id="wakelock" title="Tieni lo schermo acceso">💡 Anti-standby</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">Scorciatoie: Spazio (Play/Pausa) • ← → (Indietro/Avanti) • R (Riavvia fase)</div>
+</div>
+
+<script>
+/** Sequenza ufficiale (puoi modificare titoli e durate qui) */
+const SEQUENCE = [
+  { title: "Attacco",                seconds: 2*60 },
+  { title: "Difesa",                 seconds: 2*60 },
+  { title: "Attacco confutazione",   seconds: 2*60 },
+  { title: "Difesa confutazione",    seconds: 2*60 },
+  { title: "Domande Giuria",         seconds: 5*60 },
+  { title: "Arringa attacco",        seconds: 30   },
+  { title: "Arringa difesa",         seconds: 30   },
+];
+
+const $phaseTitle = document.getElementById("phaseTitle");
+const $time = document.getElementById("time");
+const $bar = document.getElementById("bar");
+const $auto = document.getElementById("auto");
+const $sound = document.getElementById("sound");
+const $seq = document.getElementById("seq");
+const $startPause = document.getElementById("startPause");
+const $restart = document.getElementById("restart");
+const $prev = document.getElementById("prev");
+const $next = document.getElementById("next");
+const $resetAll = document.getElementById("resetAll");
+const $fullscreen = document.getElementById("fullscreen");
+const $wakelock = document.getElementById("wakelock");
+
+let index = 0;
+let remaining = SEQUENCE[0].seconds;
+let total = SEQUENCE[0].seconds;
+let interval = null;
+let audioCtx = null;
+let wakeLockSentinel = null;
+
+function pad(n){ return String(n).padStart(2,'0'); }
+function fmt(sec){
+  const m = Math.floor(sec/60), s = Math.floor(sec%60);
+  return `${pad(m)}:${pad(s)}`;
+}
+function renderChips(){
+  $seq.innerHTML = "";
+  SEQUENCE.forEach((p,i)=>{
+    const el = document.createElement("div");
+    el.className = "chip" + (i===index ? " active" : "");
+    el.innerHTML = `<strong>${p.title}</strong><small>${fmt(p.seconds)}</small>`;
+    el.onclick = ()=>{ goTo(i); };
+    $seq.appendChild(el);
+  });
+}
+function render(){
+  $phaseTitle.textContent = SEQUENCE[index].title;
+  $time.textContent = fmt(remaining);
+  const pct = 100 * (1 - remaining/total);
+  $bar.style.width = `${Math.min(100,Math.max(0,pct))}%`;
+  renderChips();
+  $startPause.textContent = interval ? "⏸ Pausa" : "▶︎ Avvia";
+}
+function beep(){
+  if(!$sound.checked) return;
+  if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = "sine";
+  o.frequency.value = 880;
+  g.gain.setValueAtTime(0.001,audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.2,audioCtx.currentTime+0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001,audioCtx.currentTime+0.6);
+  o.connect(g).connect(audioCtx.destination);
+  o.start();
+  o.stop(audioCtx.currentTime+0.65);
+}
+function tick(){
+  remaining -= 1;
+  if(remaining <= 0){
+    remaining = 0;
+    render();
+    stop();
+    beep();
+    if($auto.checked){
+      setTimeout(()=> {
+        if(index < SEQUENCE.length-1){ next(); }
+      }, 450);
+    }
+    return;
+  }
+  render();
+}
+function start(){
+  if(interval) return;
+  interval = setInterval(tick,1000);
+  render();
+}
+function stop(){
+  if(interval){ clearInterval(interval); interval = null; }
+  render();
+}
+function restartPhase(){
+  remaining = total = SEQUENCE[index].seconds;
+  render();
+}
+function goTo(i){
+  stop();
+  index = i;
+  total = SEQUENCE[index].seconds;
+  remaining = total;
+  render();
+}
+function prev(){
+  if(index>0) goTo(index-1);
+}
+function next(){
+  if(index<SEQUENCE.length-1) goTo(index+1);
+}
+function resetAll(){
+  goTo(0);
+}
+function toggleStartPause(){
+  interval ? stop() : start();
+}
+/* Fullscreen */
+async function toggleFullscreen(){
+  try{
+    if(!document.fullscreenElement){
+      await document.documentElement.requestFullscreen();
+    } else {
+      await document.exitFullscreen();
+    }
+  }catch(e){ /* silenzio */ }
+}
+/* Wake Lock (anti-standby) */
+async function toggleWakeLock(){
+  try{
+    if(!('wakeLock' in navigator)){ alert("Anti-standby non supportato su questo dispositivo."); return; }
+    if(wakeLockSentinel){ await wakeLockSentinel.release(); wakeLockSentinel = null; $wakelock.classList.remove('primary'); return; }
+    wakeLockSentinel = await navigator.wakeLock.request('screen');
+    wakeLockSentinel.addEventListener('release',()=>{$wakelock.classList.remove('primary'); wakeLockSentinel=null;});
+    $wakelock.classList.add('primary');
+  }catch(e){ alert("Impossibile attivare l’anti-standby: " + e.message); }
+}
+
+/* Event binding */
+$startPause.onclick = toggleStartPause;
+$restart.onclick = restartPhase;
+$prev.onclick = prev;
+$next.onclick = next;
+$resetAll.onclick = resetAll;
+$fullscreen.onclick = toggleFullscreen;
+$wakelock.onclick = toggleWakeLock;
+
+document.addEventListener('keydown',e=>{
+  if(e.code==="Space"){ e.preventDefault(); toggleStartPause(); }
+  else if(e.key==="ArrowRight"){ next(); }
+  else if(e.key==="ArrowLeft"){ prev(); }
+  else if(e.key.toLowerCase()==="r"){ restartPhase(); }
+});
+
+/* Init */
+renderChips();
+render();
+
+/* Facoltativo: vibrazione breve quando finisce una fase (se supportato) */
+function vibrate(ms=120){ if('vibrate' in navigator) navigator.vibrate(ms); }
+function onPhaseEnd(){ vibrate(); }
+</script>
+</body>
+</html>
